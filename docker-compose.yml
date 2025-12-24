@@ -1,0 +1,88 @@
+# ============================================
+# Multi-Agent SaaS - Docker Compose
+# ============================================
+# 
+# Development setup with all services
+# Run: docker-compose up --build
+#
+# ============================================
+
+version: '3.8'
+
+services:
+  # ============================================
+  # Backend Service (FastAPI)
+  # ============================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: multi-agent-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - DATABASE_URL=sqlite:///./local.db
+      - JWT_SECRET=${JWT_SECRET:-dev-secret-change-in-production}
+      - CHROMA_PERSIST_DIR=/app/chroma_data
+      - CORS_ORIGINS_STR=http://localhost:3000,http://frontend:3000
+    volumes:
+      - backend_data:/app/chroma_data
+      - ./backend:/app:ro  # Mount for development (read-only)
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # ============================================
+  # Frontend Service (Next.js)
+  # ============================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: multi-agent-frontend
+    ports:
+      - "3001:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ============================================
+  # ChromaDB Service (Vector Store)
+  # ============================================
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: multi-agent-chromadb
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - ANONYMIZED_TELEMETRY=False
+    restart: unless-stopped
+
+# ============================================
+# Volumes
+# ============================================
+volumes:
+  backend_data:
+    driver: local
+  chroma_data:
+    driver: local
+
+# ============================================
+# Networks
+# ============================================
+networks:
+  default:
+    name: multi-agent-network
